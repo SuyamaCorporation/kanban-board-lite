@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>カンバン ボード ライト</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .col-dropzone.drag-over { outline: 2px dashed #60a5fa; background: rgba(96,165,250,0.08); }
+    .kanban-card { cursor: grab; }
+    .kanban-card:active { cursor: grabbing; opacity: 0.7; }
+    .kanban-card.dragging { opacity: 0.4; }
+    .wip-over { background: rgba(239,68,68,0.15) !important; }
+    .label-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  </style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen flex flex-col">
+  <header class="bg-gray-900 border-b border-gray-700 px-4 py-3">
+    <div class="max-w-6xl mx-auto flex items-center justify-between gap-3 flex-wrap">
+      <h1 class="text-xl font-bold text-white">カンバン ボード ライト</h1>
+      <div class="flex gap-2 flex-wrap">
+        <button onclick="openAddCard()" aria-label="カードを追加"
+          class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-white text-sm rounded-lg font-semibold transition">＋ カード追加</button>
+        <button onclick="exportCSV()" aria-label="CSVエクスポート"
+          class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-200 text-sm rounded-lg transition">CSV エクスポート</button>
+        <button onclick="openSettings()" aria-label="設定"
+          class="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-200 text-sm rounded-lg transition">⚙ 設定</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-6xl mx-auto w-full px-4 py-6">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <!-- Todo -->
+      <section aria-label="Todoカラム" class="flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-gray-200 text-sm uppercase tracking-wider">📋 Todo</h2>
+          <span id="count-todo" class="text-xs bg-gray-700 text-gray-300 px-2 py-0.5 rounded-full">0</span>
+        </div>
+        <div id="col-todo" class="col-dropzone min-h-40 rounded-xl bg-gray-800/50 p-2 flex flex-col gap-2"
+          ondragover="handleDragOver(event,'todo')" ondragleave="handleDragLeave(event,'todo')" ondrop="handleDrop(event,'todo')" role="list" aria-label="Todoカード一覧"></div>
+      </section>
+      <!-- In Progress -->
+      <section aria-label="進行中カラム" class="flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-gray-200 text-sm uppercase tracking-wider">⚡ In Progress</h2>
+          <span id="count-inprogress" class="text-xs bg-yellow-700 text-yellow-100 px-2 py-0.5 rounded-full">0</span>
+        </div>
+        <div id="wip-info" class="text-xs text-gray-500"></div>
+        <div id="col-inprogress" class="col-dropzone min-h-40 rounded-xl bg-gray-800/50 p-2 flex flex-col gap-2"
+          ondragover="handleDragOver(event,'inprogress')" ondragleave="handleDragLeave(event,'inprogress')" ondrop="handleDrop(event,'inprogress')" role="list" aria-label="進行中カード一覧"></div>
+      </section>
+      <!-- Done -->
+      <section aria-label="完了カラム" class="flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-gray-200 text-sm uppercase tracking-wider">✅ Done</h2>
+          <span id="count-done" class="text-xs bg-green-700 text-green-100 px-2 py-0.5 rounded-full">0</span>
+        </div>
+        <div id="col-done" class="col-dropzone min-h-40 rounded-xl bg-gray-800/50 p-2 flex flex-col gap-2"
+          ondragover="handleDragOver(event,'done')" ondragleave="handleDragLeave(event,'done')" ondrop="handleDrop(event,'done')" role="list" aria-label="完了カード一覧"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Add Card Modal -->
+  <div id="modal-add" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="bg-gray-900 border border-gray-700 rounded-2xl p-6 w-full max-w-md shadow-2xl">
+      <h2 id="modal-title" class="text-lg font-bold text-white mb-4">カードを追加</h2>
+      <div class="space-y-3">
+        <div>
+          <label for="card-title" class="block text-sm text-gray-400 mb-1">タイトル <span class="text-red-400">*</span></label>
+          <input id="card-title" type="text" placeholder="カードのタイトル…" maxlength="100"
+            class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div>
+          <label for="card-desc" class="block text-sm text-gray-400 mb-1">説明（任意）</label>
+          <textarea id="card-desc" rows="2" placeholder="詳細メモ…" maxlength="300"
+            class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"></textarea>
+        </div>
+        <div>
+          <label class="block text-sm text-gray-400 mb-1">色ラベル</label>
+          <div class="flex gap-2 flex-wrap" id="color-picker" role="radiogroup" aria-label="色ラベル選択"></div>
+        </div>
+        <div>
+          <label for="card-col" class="block text-sm text-gray-400 mb-1">追加先カラム</label>
+          <select id="card-col" class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <option value="todo">Todo</option>
+            <option value="inprogress">In Progress</option>
+            <option value="done">Done</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="submitCard()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg py-2 font-semibold transition">追加</button>
+        <button onclick="closeModal('modal-add')" class="flex-1 bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg py-2 transition">キャンセル</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="bg-gray-900 border border-gray-700 rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+      <h2 id="settings-title" class="text-lg font-bold text-white mb-4">設定</h2>
+      <div>
+        <label for="wip-limit" class="block text-sm text-gray-400 mb-1">In Progress WIP 制限</label>
+        <input id="wip-limit" type="number" min="1" max="20"
+          class="w-full bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <p class="text-xs text-gray-500 mt-1">進行中カードの最大枚数。超過すると警告表示。</p>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="saveSettings()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white rounded-lg py-2 font-semibold transition">保存</button>
+        <button onclick="closeModal('modal-settings')" class="flex-1 bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg py-2 transition">キャンセル</button>
+      </div>
+      <div class="mt-4 border-t border-gray-700 pt-4">
+        <button onclick="clearAll()" class="w-full text-red-400 text-sm hover:text-red-300 transition">全データを削除</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WIP Warning toast -->
+  <div id="wip-toast" class="hidden fixed bottom-4 right-4 bg-red-700 text-white px-4 py-3 rounded-xl shadow-2xl text-sm font-semibold z-50" role="alert"></div>
+
+  <script>
+    const COLORS = [
+      { id: 'gray', bg: '#6b7280', label: 'グレー' },
+      { id: 'red', bg: '#ef4444', label: '赤' },
+      { id: 'orange', bg: '#f97316', label: 'オレンジ' },
+      { id: 'yellow', bg: '#eab308', label: '黄' },
+      { id: 'green', bg: '#22c55e', label: '緑' },
+      { id: 'blue', bg: '#3b82f6', label: '青' },
+      { id: 'purple', bg: '#a855f7', label: '紫' },
+      { id: 'pink', bg: '#ec4899', label: 'ピンク' },
+    ];
+    const COLS = ['todo', 'inprogress', 'done'];
+
+    let state = { cards: [], settings: { wipLimit: 3 } };
+    let dragId = null;
+    let selectedColor = 'blue';
+
+    function load() {
+      const saved = localStorage.getItem('kanban-lite-v1');
+      if (saved) {
+        try { state = JSON.parse(saved); } catch {}
+      }
+    }
+
+    function save() {
+      localStorage.setItem('kanban-lite-v1', JSON.stringify(state));
+    }
+
+    function genId() {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2);
+    }
+
+    function getCardsForCol(col) {
+      return state.cards.filter(c => c.col === col);
+    }
+
+    function renderAll() {
+      COLS.forEach(col => {
+        const el = document.getElementById('col-' + col);
+        const cards = getCardsForCol(col);
+        el.innerHTML = '';
+        cards.forEach(card => {
+          const color = COLORS.find(c => c.id === card.color) || COLORS[5];
+          const div = document.createElement('article');
+          div.setAttribute('role', 'listitem');
+          div.setAttribute('draggable', 'true');
+          div.setAttribute('aria-label', `カード: ${card.title}`);
+          div.id = 'card-' + card.id;
+          div.className = 'kanban-card bg-gray-800 border border-gray-700 rounded-lg p-3 shadow group';
+          div.innerHTML = `
+            <div class="flex items-start gap-2">
+              <span class="label-dot mt-1" style="background:${color.bg}" aria-label="ラベル: ${color.label}"></span>
+              <div class="flex-1 min-w-0">
+                <div class="font-semibold text-sm text-white break-words">${escHtml(card.title)}</div>
+                ${card.desc ? `<div class="text-xs text-gray-400 mt-1 break-words">${escHtml(card.desc)}</div>` : ''}
+                <div class="text-xs text-gray-600 mt-1.5">${card.createdAt}</div>
+              </div>
+              <button onclick="deleteCard('${card.id}')" aria-label="カードを削除"
+                class="opacity-0 group-hover:opacity-100 text-gray-500 hover:text-red-400 text-xs shrink-0 transition">✕</button>
+            </div>`;
+          div.addEventListener('dragstart', e => { dragId = card.id; e.dataTransfer.effectAllowed = 'move'; div.classList.add('dragging'); });
+          div.addEventListener('dragend', () => { div.classList.remove('dragging'); dragId = null; });
+          el.appendChild(div);
+        });
+        document.getElementById('count-' + col).textContent = cards.length;
+      });
+      updateWipInfo();
+    }
+
+    function updateWipInfo() {
+      const inProg = getCardsForCol('inprogress').length;
+      const limit = state.settings.wipLimit;
+      const el = document.getElementById('wip-info');
+      const col = document.getElementById('col-inprogress');
+      if (inProg >= limit) {
+        el.textContent = `⚠ WIP 制限 ${limit} 件に達しています (${inProg}/${limit})`;
+        el.className = 'text-xs text-red-400';
+        col.classList.add('wip-over');
+      } else {
+        el.textContent = `WIP 制限: ${inProg}/${limit} 件`;
+        el.className = 'text-xs text-gray-500';
+        col.classList.remove('wip-over');
+      }
+    }
+
+    function handleDragOver(e, col) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      document.getElementById('col-' + col).classList.add('drag-over');
+    }
+    function handleDragLeave(e, col) {
+      document.getElementById('col-' + col).classList.remove('drag-over');
+    }
+    function handleDrop(e, col) {
+      e.preventDefault();
+      document.getElementById('col-' + col).classList.remove('drag-over');
+      if (!dragId) return;
+      if (col === 'inprogress' && getCardsForCol('inprogress').length >= state.settings.wipLimit) {
+        const card = state.cards.find(c => c.id === dragId);
+        if (card && card.col !== 'inprogress') {
+          showToast(`⚠ WIP制限 (${state.settings.wipLimit}件) を超えるため移動できません`);
+          return;
+        }
+      }
+      const card = state.cards.find(c => c.id === dragId);
+      if (card) { card.col = col; save(); renderAll(); }
+    }
+
+    function openAddCard() {
+      document.getElementById('card-title').value = '';
+      document.getElementById('card-desc').value = '';
+      document.getElementById('card-col').value = 'todo';
+      selectedColor = 'blue';
+      renderColorPicker();
+      document.getElementById('modal-add').classList.remove('hidden');
+      setTimeout(() => document.getElementById('card-title').focus(), 50);
+    }
+
+    function renderColorPicker() {
+      const el = document.getElementById('color-picker');
+      el.innerHTML = COLORS.map(c => `
+        <button type="button" role="radio" aria-checked="${c.id === selectedColor}" aria-label="${c.label}" onclick="selectColor('${c.id}')"
+          class="w-7 h-7 rounded-full border-2 transition ${c.id === selectedColor ? 'border-white scale-110' : 'border-transparent'}"
+          style="background:${c.bg}"></button>`).join('');
+    }
+
+    function selectColor(id) {
+      selectedColor = id;
+      renderColorPicker();
+    }
+
+    function submitCard() {
+      const title = document.getElementById('card-title').value.trim();
+      if (!title) { document.getElementById('card-title').focus(); return; }
+      const col = document.getElementById('card-col').value;
+      if (col === 'inprogress' && getCardsForCol('inprogress').length >= state.settings.wipLimit) {
+        showToast(`⚠ WIP制限 (${state.settings.wipLimit}件) を超えるため追加できません`);
+        return;
+      }
+      state.cards.push({
+        id: genId(),
+        title,
+        desc: document.getElementById('card-desc').value.trim(),
+        color: selectedColor,
+        col,
+        createdAt: new Date().toLocaleDateString('ja-JP')
+      });
+      save();
+      renderAll();
+      closeModal('modal-add');
+    }
+
+    function deleteCard(id) {
+      state.cards = state.cards.filter(c => c.id !== id);
+      save();
+      renderAll();
+    }
+
+    function openSettings() {
+      document.getElementById('wip-limit').value = state.settings.wipLimit;
+      document.getElementById('modal-settings').classList.remove('hidden');
+    }
+
+    function saveSettings() {
+      const v = parseInt(document.getElementById('wip-limit').value);
+      if (v >= 1 && v <= 20) { state.settings.wipLimit = v; save(); renderAll(); }
+      closeModal('modal-settings');
+    }
+
+    function clearAll() {
+      if (!confirm('全カードを削除しますか？元に戻せません。')) return;
+      state.cards = [];
+      save();
+      renderAll();
+      closeModal('modal-settings');
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    function showToast(msg) {
+      const t = document.getElementById('wip-toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      setTimeout(() => t.classList.add('hidden'), 2500);
+    }
+
+    function exportCSV() {
+      const rows = [['ID', 'タイトル', '説明', 'カラム', '色', '作成日']];
+      state.cards.forEach(c => rows.push([c.id, c.title, c.desc, c.col, c.color, c.createdAt]));
+      const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `kanban-${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+    }
+
+    function escHtml(s) {
+      return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // Keyboard: Escape to close modals
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        ['modal-add','modal-settings'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      }
+      if (e.key === 'Enter' && !document.getElementById('modal-add').classList.contains('hidden')) {
+        if (document.activeElement.tagName !== 'TEXTAREA') submitCard();
+      }
+    });
+
+    load();
+    renderAll();
+  </script>
+</body>
+</html>
